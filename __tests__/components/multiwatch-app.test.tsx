@@ -91,11 +91,19 @@ vi.doMock("@/components/live-grid", () => ({
   LiveGrid: ({
     channels,
     activeAudioChannelId,
+    arrangement,
+    onArrangementChange,
   }: {
     channels: ChannelResult[]
     activeAudioChannelId: string | null
+    arrangement?: { mode: string }
+    onArrangementChange?: unknown
   }) => (
-    <div data-testid="live-grid">
+    <div
+      data-testid="live-grid"
+      data-arrangement={arrangement?.mode}
+      data-arrangeable={onArrangementChange ? "" : undefined}
+    >
       {JSON.stringify({
         channelIds: channels.map((channel) => channel.channelId),
         activeAudioChannelId,
@@ -458,6 +466,53 @@ describe("MultiwatchApp", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add first result" }))
     expect(screen.getByRole("button", { name: "Open chat" })).toBeInTheDocument()
+  })
+
+  it("offers layout presets only on a wide screen with a mouse, and starts from the grid", () => {
+    const channels = [
+      makeChannel({ channelId: "UCchan-1xxxxxxxxxxxxxxxx" }),
+      makeChannel({ channelId: "UCchan-2xxxxxxxxxxxxxxxx", title: "Channel Two" }),
+    ]
+    const originalMatchMedia = window.matchMedia
+    try {
+      // jsdom has no matchMedia, like an old browser: no layout controls.
+      const { unmount } = renderApp({ initialSelectedChannels: channels })
+      expect(screen.queryByRole("group", { name: "Stream layout" })).not.toBeInTheDocument()
+      unmount()
+
+      window.matchMedia = ((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia
+      const narrow = renderApp({ initialSelectedChannels: channels })
+      expect(screen.queryByRole("group", { name: "Stream layout" })).not.toBeInTheDocument()
+      expect(screen.getByTestId("live-grid")).not.toHaveAttribute("data-arrangeable")
+      narrow.unmount()
+
+      window.matchMedia = ((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia
+      renderApp({ initialSelectedChannels: channels })
+      const group = screen.getByRole("group", { name: "Stream layout" })
+      const wall = screen.getByTestId("live-grid")
+      expect(wall.dataset.arrangement).toBe("grid")
+      expect(within(group).getByRole("button", { name: "Grid layout" })).toHaveAttribute("aria-pressed", "true")
+      expect(wall).toHaveAttribute("data-arrangeable")
+
+      fireEvent.click(within(group).getByRole("button", { name: "Theater layout" }))
+      expect(wall.dataset.arrangement).toBe("theater")
+      expect(within(group).getByRole("button", { name: "Theater layout" })).toHaveAttribute("aria-pressed", "true")
+
+      fireEvent.click(within(group).getByRole("button", { name: "Picture in picture layout" }))
+      expect(wall.dataset.arrangement).toBe("pip")
+    } finally {
+      window.matchMedia = originalMatchMedia
+    }
   })
 
   it("hides the fullscreen button where the browser can't fullscreen an element", () => {
