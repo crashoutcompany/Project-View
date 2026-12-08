@@ -200,9 +200,11 @@ function custom(
   size: WallSize,
   headerHeight: number
 ) {
+  const present = new Set(ids)
+  const ordered = new Set(layout.order)
   const order = [
-    ...layout.order.filter((id) => ids.includes(id) && layout.rects[id]),
-    ...ids.filter((id) => !layout.order.includes(id) || !layout.rects[id]),
+    ...layout.order.filter((id) => present.has(id) && layout.rects[id]),
+    ...ids.filter((id) => !ordered.has(id) || !layout.rects[id]),
   ]
   const kept: Record<string, TileRect> = {}
   for (const id of ids) {
@@ -257,9 +259,9 @@ export function pruneLayout(layout: StreamLayout, ids: string[]): StreamLayout {
     return layout
   }
 
-  const stale = layout.order.filter((id) => !ids.includes(id))
-  const staleRects = Object.keys(layout.rects).filter((id) => !ids.includes(id))
-  if (stale.length === 0 && staleRects.length === 0) {
+  const present = new Set(ids)
+  const isStale = (id: string) => !present.has(id)
+  if (!layout.order.some(isStale) && !Object.keys(layout.rects).some(isStale)) {
     return layout
   }
 
@@ -269,7 +271,7 @@ export function pruneLayout(layout: StreamLayout, ids: string[]): StreamLayout {
       rects[id] = layout.rects[id]
     }
   }
-  return { mode: "custom", rects, order: layout.order.filter((id) => ids.includes(id)) }
+  return { mode: "custom", rects, order: layout.order.filter((id) => present.has(id)) }
 }
 
 // The preset a layout came from, or null once tiles were moved by hand.
