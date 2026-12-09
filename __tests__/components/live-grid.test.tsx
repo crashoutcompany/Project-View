@@ -114,6 +114,110 @@ describe("LiveGrid", () => {
   })
 })
 
+describe("LiveGrid arrangements", () => {
+  function mockResizeObserver() {
+    let resize: ResizeObserverCallback = () => {}
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    return {
+      measure: (width: number, height: number) =>
+        act(() => {
+          resize([{ contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver)
+        }),
+      restore: () => {
+        globalThis.ResizeObserver = original
+      },
+    }
+  }
+
+  const liveChannels = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      makeChannel({
+        channelId: `c${index + 1}`,
+        title: `Channel ${index + 1}`,
+        live: { status: "live", checkedAt: "x", videoId: `v${index + 1}` },
+      })
+    )
+
+  it("moves tiles between presets with CSS only, so no player reloads", () => {
+    const observer = mockResizeObserver()
+    try {
+      const channels = liveChannels(4)
+      const props = { channels, activeAudioChannelId: "c1", twitchParents: ["localhost"] }
+      const { container, rerender } = render(<LiveGrid {...props} />)
+      observer.measure(1600, 900)
+      const grid = container.firstChild as HTMLElement
+      const frames = channels.map((channel) => screen.getByTitle(`${channel.title} live stream`))
+      const tile = (id: string) =>
+        container.querySelector<HTMLElement>(`[data-tile][data-channel-id="${id}"]`)!
+
+      rerender(<LiveGrid {...props} arrangement={{ mode: "theater", primaryId: "c3" }} />)
+      expect(grid).toHaveAttribute("data-positioned")
+      expect(grid).not.toHaveClass("grid")
+      expect(tile("c3")).toHaveClass("absolute")
+      expect(tile("c3").style.top).toBe("0%")
+      expect(parseFloat(tile("c1").style.top)).toBeGreaterThan(50)
+
+      rerender(<LiveGrid {...props} arrangement={{ mode: "pip", primaryId: "c3" }} />)
+      expect(tile("c3").style.width).toBe("100%")
+      expect(Number(tile("c1").style.zIndex)).toBeGreaterThan(Number(tile("c3").style.zIndex))
+
+      rerender(<LiveGrid {...props} />)
+      expect(grid).toHaveClass("grid")
+      expect(tile("c3")).not.toHaveClass("absolute")
+      expect(tile("c3").style.top).toBe("")
+
+      channels.forEach((channel, index) =>
+        expect(screen.getByTitle(`${channel.title} live stream`)).toBe(frames[index])
+      )
+    } finally {
+      observer.restore()
+    }
+  })
+
+  it("keeps the other players when streams are added to or removed from a preset", () => {
+    const observer = mockResizeObserver()
+    try {
+      const all = liveChannels(6)
+      const arrangement = { mode: "theater" as const, primaryId: "c1" }
+      const props = { activeAudioChannelId: "c1", twitchParents: ["localhost"], arrangement }
+      const { container, rerender } = render(<LiveGrid {...props} channels={all.slice(0, 3)} />)
+      observer.measure(1600, 900)
+      const first = screen.getByTitle("Channel 1 live stream")
+
+      rerender(<LiveGrid {...props} channels={all} />)
+      expect(container.querySelectorAll("[data-tile].absolute")).toHaveLength(6)
+      rerender(<LiveGrid {...props} channels={[all[0], all[4]]} />)
+      expect(container.querySelectorAll("[data-tile]")).toHaveLength(2)
+      expect(screen.getByTitle("Channel 1 live stream")).toBe(first)
+    } finally {
+      observer.restore()
+    }
+  })
+
+  it("marks drag and resize handles only when arranging is on, and not under a spotlight", () => {
+    const channels = liveChannels(2)
+    const props = { channels, activeAudioChannelId: "c1", twitchParents: ["localhost"] }
+    const { container, rerender } = render(<LiveGrid {...props} />)
+    expect(container.querySelector("[data-drag-handle]")).toBeNull()
+    expect(container.querySelector("[data-resize-handle]")).toBeNull()
+
+    rerender(<LiveGrid {...props} onArrangementChange={() => {}} />)
+    expect(container.querySelectorAll("[data-drag-handle]")).toHaveLength(2)
+    expect(container.querySelectorAll("[data-resize-handle]")).toHaveLength(2)
+
+    rerender(<LiveGrid {...props} onArrangementChange={() => {}} spotlightChannelId="c1" />)
+    expect(container.querySelector("[data-drag-handle]")).toBeNull()
+  })
+})
+
 describe("LiveTile", () => {
   it("renders an iframe for live channels and unmutes the active audio tile", () => {
     render(

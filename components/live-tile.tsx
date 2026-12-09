@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Volume2, VolumeX } from "lucide-react"
+import { MoveDiagonal2, Volume2, VolumeX } from "lucide-react"
 
 import { ChannelAvatar } from "@/components/channel-avatar"
 import { PlatformBadge } from "@/components/platform-badge"
@@ -40,6 +40,9 @@ type LiveTileProps = {
   // Hidden under a spotlit stream in fullscreen: still playing, but out of
   // reach for the pointer, Tab and screen readers.
   covered?: boolean
+  // Desktop layouts: the header strip drags the tile and the bottom-right
+  // corner resizes it. The wall does the dragging; this only marks the handles.
+  arrangeable?: boolean
   className?: string
   style?: React.CSSProperties
 }
@@ -106,6 +109,7 @@ export function LiveTile({
   saverAction = null,
   focused = false,
   covered = false,
+  arrangeable = false,
   className,
   style,
 }: LiveTileProps) {
@@ -215,7 +219,7 @@ export function LiveTile({
       inert={covered || undefined}
       aria-hidden={covered || undefined}
     >
-      <TileHeader channel={channel} />
+      <TileHeader channel={channel} dragHandle={arrangeable} />
       {/* A size container, so a filled player can size itself from it. */}
       <div className="relative min-h-0 flex-1 overflow-hidden [container-type:size]">
         {src ? (
@@ -267,6 +271,16 @@ export function LiveTile({
           </button>
         ) : null}
       </div>
+      {arrangeable ? (
+        <div
+          data-resize-handle=""
+          aria-hidden
+          title="Drag to resize"
+          className="absolute right-0 bottom-0 z-[1] flex size-5 cursor-se-resize touch-none items-center justify-center bg-black/60 text-white/80 transition-opacity duration-150 ease-out pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
+        >
+          <MoveDiagonal2 className="pointer-events-none size-3" />
+        </div>
+      ) : null}
       {focused ? (
         <div
           aria-hidden
@@ -279,11 +293,17 @@ export function LiveTile({
 
 // Streamer, stream title and platform, in the strip that would otherwise be
 // letterbox bars. Fixed light tones, like the rest of the always-dark tile.
-function TileHeader({ channel }: { channel: ChannelResult }) {
+function TileHeader({ channel, dragHandle }: { channel: ChannelResult; dragHandle: boolean }) {
   const streamTitle = channel.live.status === "live" ? channel.live.title : undefined
 
   return (
-    <div className="flex h-8 shrink-0 items-center gap-2 bg-[#0a0a0f] px-2 text-xs">
+    <div
+      data-drag-handle={dragHandle ? "" : undefined}
+      className={cn(
+        "flex h-8 shrink-0 items-center gap-2 bg-[#0a0a0f] px-2 text-xs",
+        dragHandle && "cursor-grab touch-none select-none active:cursor-grabbing"
+      )}
+    >
       <ChannelAvatar
         title={channel.title}
         thumbnailUrl={channel.thumbnailUrl}

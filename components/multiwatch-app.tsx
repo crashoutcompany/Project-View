@@ -19,6 +19,7 @@ import { ChannelCombobox } from "@/components/channel-combobox";
 import { ChannelResults } from "@/components/channel-results";
 import { FullscreenSwitcher } from "@/components/fullscreen-switcher";
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
+import { LayoutSwitcher } from "@/components/layout-switcher";
 import { ChatToggleButton, LiveChatPanel } from "@/components/live-chat";
 import { LiveGrid } from "@/components/live-grid";
 import { PlatformFilter } from "@/components/platform-filter";
@@ -29,6 +30,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Shortcut } from "@/lib/keyboard-shortcuts";
 import { sortLiveFirst } from "@/lib/live";
+import {
+  GRID_LAYOUT,
+  layoutPreset,
+  pruneLayout,
+  type LayoutPreset,
+  type StreamLayout,
+} from "@/lib/stream-layout";
 import {
   ChannelResult,
   Platform,
@@ -72,6 +80,29 @@ function useFullscreenSupported() {
   return React.useSyncExternalStore(
     subscribeNothing,
     () => document.fullscreenEnabled === true,
+    () => false,
+  );
+}
+
+// Layout presets and drag/resize are for a mouse on a wide screen. Phones,
+// tablets and narrow windows keep the grid.
+const DESKTOP_LAYOUT_QUERY = "(min-width: 1024px) and (pointer: fine)";
+
+function subscribeDesktopLayout(onChange: () => void) {
+  if (typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const query = window.matchMedia(DESKTOP_LAYOUT_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function useDesktopLayout() {
+  return React.useSyncExternalStore(
+    subscribeDesktopLayout,
+    () =>
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(DESKTOP_LAYOUT_QUERY).matches,
     () => false,
   );
 }
@@ -146,6 +177,19 @@ export function MultiwatchApp({
   const [streamsElement, setStreamsElement] =
     React.useState<HTMLElement | null>(null);
   const fullscreenSupported = useFullscreenSupported();
+  const desktopLayout = useDesktopLayout();
+  // Kept in memory only: a reload starts from the grid.
+  const [streamLayout, setStreamLayout] =
+    React.useState<StreamLayout>(GRID_LAYOUT);
+  // A removed stream loses its hand-placed spot, so it can't collide with
+  // anything placed since if it comes back.
+  const prunedLayout = pruneLayout(
+    streamLayout,
+    selectedChannels.map((channel) => channel.channelId),
+  );
+  if (prunedLayout !== streamLayout) {
+    setStreamLayout(prunedLayout);
+  }
 
   React.useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -423,6 +467,15 @@ export function MultiwatchApp({
     streamSettings.setAudioMuted(false);
   }
 
+  // The stream the shortcuts act on becomes the big tile.
+  function handleLayoutPreset(preset: LayoutPreset) {
+    setStreamLayout(
+      preset === "grid"
+        ? GRID_LAYOUT
+        : { mode: preset, primaryId: shortcutChannelId },
+    );
+  }
+
   function exitFullscreen() {
     document.exitFullscreen().catch((error) => {
       console.error(error);
@@ -568,6 +621,13 @@ export function MultiwatchApp({
             <RefreshCcw className={isPending ? "animate-spin" : ""} />
           </Button>
 
+          {desktopLayout && selectedChannels.length > 0 ? (
+            <LayoutSwitcher
+              value={layoutPreset(streamLayout)}
+              onChange={handleLayoutPreset}
+            />
+          ) : null}
+
           {fullscreenSupported ? (
             <Button
               variant="ghost"
@@ -712,6 +772,8 @@ export function MultiwatchApp({
             focusedChannelId={streamSettings.focusedChannelId}
             spotlightChannelId={spotlight?.channelId ?? null}
             saverSettings={streamSettings.settings}
+            arrangement={desktopLayout ? prunedLayout : GRID_LAYOUT}
+            onArrangementChange={desktopLayout ? setStreamLayout : undefined}
           />
         </main>
 
